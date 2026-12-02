@@ -4,7 +4,7 @@ A singleplayer Mount & Blade II: Bannerlord mod (built for v1.5.7) that multipli
 
 ## What it does
 
-- **Multiplies deployed siege engines** (configurable 1x–20x, with optional per-army caps):
+- **Multiplies deployed siege engines** (configurable 1x–20x):
   - Default multipliers: **Ballista / Fire Ballista x6**, **Mangonel / Onager / Catapult (+fire) x4**, **Trebuchet x4**.
   - Works for both attackers and defenders, player and AI.
   - Defender ballistas are placed in valid crenels between merlons; defender mangonels are placed on wall decks or behind walls with line of sight; attacker engines are lined up next to and behind originals.

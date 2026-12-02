@@ -190,29 +190,6 @@ namespace SiegeEngineMultiplier
         private static int Multiplier(RangedSiegeWeapon w) => SemSettings.Current.Multiplier(w);
 
         // Engines still allowed for this side and kind under the "max per side" setting.
-        private readonly Dictionary<(BattleSideEnum, int), int> _budget = new Dictionary<(BattleSideEnum, int), int>();
-        private static int Kind(RangedSiegeWeapon w) => w is Ballista ? 0 : w is Trebuchet ? 2 : 1;
-
-        private int Budget(RangedSiegeWeapon w, int want)
-        {
-            int cap = SemSettings.Current.Cap(w);
-            if (cap == 0)
-                return want;
-            var key = (w.Side, Kind(w));
-            if (!_budget.TryGetValue(key, out int left))
-                left = cap - Mission.ActiveMissionObjects.OfType<RangedSiegeWeapon>()
-                    .Count(x => x.Side == w.Side && Kind(x) == Kind(w) && IsActive(x));
-            return Math.Max(0, Math.Min(want, left));
-        }
-
-        private void Spend(RangedSiegeWeapon w, int placed)
-        {
-            if (SemSettings.Current.Cap(w) == 0)
-                return;
-            var key = (w.Side, Kind(w));
-            int left = _budget.TryGetValue(key, out int known) ? known : Budget(w, int.MaxValue);
-            _budget[key] = left - placed;
-        }
 
         // Scales hit points once per engine; later-spawned engines (reserve rams, towers) are picked up too.
         private readonly HashSet<SiegeWeapon> _scaledHealth = new HashSet<SiegeWeapon>();
@@ -274,7 +251,7 @@ namespace SiegeEngineMultiplier
 
                     foreach (var original in originals)
                     {
-                        int want = Budget(original, Multiplier(original) - 1), placed = 0;
+                        int want = Multiplier(original) - 1, placed = 0;
                         wanted += want + 1;
 
                         // 1) designer-made slots of the same engine type
@@ -295,7 +272,6 @@ namespace SiegeEngineMultiplier
                                 -Horizontal(frame.rotation.f), step, occupied, rejected);
                         }
 
-                        Spend(original, placed);
                         if (placed < want && side == BattleSideEnum.Defender)
                             unfilled.Add((original, want - placed));
                         SubModule.Log($"  {side} {original.GetType().Name} #{original.Id.Id}: x{Multiplier(original)} -> +{placed}/{want}");
@@ -306,7 +282,6 @@ namespace SiegeEngineMultiplier
                     foreach (var (weapon, count) in unfilled)
                     {
                         int added = PlaceDefenderBattery(weapon, count, all, occupied, rejected, DefenderInfillGap);
-                        Spend(weapon, added);
                         if (weapon is Mangonel && count > added && SemSettings.Current.CrenelBallistasForMissingCatapults)
                         {
                             int placedCatapults = Multiplier(weapon) - (count - added);
@@ -324,12 +299,8 @@ namespace SiegeEngineMultiplier
                         var ballista = all.OfType<Ballista>().Where(weapon => weapon.Side == side && weapon.GameEntity.IsValid)
                             .OrderBy(weapon => weapon is FireBallista ? 1 : 0)
                             .FirstOrDefault(weapon => TryGetPrefab(weapon, out _, out _));
-                        if (ballista != null)
-                            replacementBallistaTarget = Budget(ballista, replacementBallistaTarget);
                         int replacements = ballista == null || replacementBallistaTarget == 0 ? 0 :
                             PlaceInCrenels(ballista, replacementBallistaTarget, all, occupied, rejected, 0.35f, infill: true);
-                        if (ballista != null)
-                            Spend(ballista, replacements);
                         SubModule.Log($"  defender crenel ballistas replacing unplaced catapults: {replacements}/{replacementBallistaTarget}");
                     }
 
@@ -492,9 +463,15 @@ namespace SiegeEngineMultiplier
                         continue;
                     candidate.z = deck;
                     var direction = Horizontal(enemy - candidate);
-                    if (!SeesOverWall(candidate, candidate, direction))
+                    if (!SeesOverWall(candidate, candidate, direction) || !HasOpenThrowArc(candidate, direction))
                         continue;
-                    if (TryPlace(original, candidate - origin, false, false, occupied, rejected, anyDeckHeight: true, minimumGap: gap))
+                    // turn the clone to face the enemy (the projectile leaves opposite the operator axis)
+                    float yaw = SignedAngle(-forward, direction);
+                    var test = frame.rotation;
+                    test.RotateAboutUp(yaw);
+                    if (Horizontal(-test.f).AsVec2.DotProduct(direction.AsVec2) < 0.9f)
+                        yaw = -yaw;
+                    if (TryPlace(original, candidate - origin, false, false, occupied, rejected, yaw, anyDeckHeight: true, minimumGap: gap))
                         placed++;
                 }
             }
@@ -685,6 +662,17 @@ namespace SiegeEngineMultiplier
                     return true;
             }
             return false;
+        }
+
+        // A mangonel needs open sky above and no wall right in front, or its arm and stone hit the tower/parapet.
+        private bool HasOpenThrowArc(Vec3 pos, Vec3 direction)
+        {
+            if (HasObstruction(pos + Up * 1.5f, pos + Up * 14f))
+                return false; // roof or arch overhead
+            foreach (float h in new[] { 2.5f, 4f, 6f })
+                if (HasObstruction(pos + Up * h, pos + Up * (h + 1.5f) + direction * 9f))
+                    return false; // tower wall / parapet face right in front
+            return true;
         }
 
         internal static bool TryGetPrefab(SiegeWeapon weapon, out string prefab, out WeakGameEntity root)

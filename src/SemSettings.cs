@@ -23,9 +23,6 @@ namespace SiegeEngineMultiplier
         internal int TrebuchetMultiplier = 4;
 
         // Hard cap per side and engine kind, originals included (0 = no cap).
-        internal int MaxBallistasPerSide = 0;
-        internal int MaxMangonelsPerSide = 0;
-        internal int MaxTrebuchetsPerSide = 0;
 
         internal bool CrenelBallistasForMissingCatapults = true;
 
@@ -57,9 +54,6 @@ namespace SiegeEngineMultiplier
 
         internal int Multiplier(RangedSiegeWeapon weapon) => Clamp(
             weapon is Ballista ? BallistaMultiplier : weapon is Trebuchet ? TrebuchetMultiplier : MangonelMultiplier, 1, 20);
-
-        internal int Cap(RangedSiegeWeapon weapon) => Math.Max(0,
-            weapon is Ballista ? MaxBallistasPerSide : weapon is Trebuchet ? MaxTrebuchetsPerSide : MaxMangonelsPerSide);
 
         internal bool Affects(TaleWorlds.Core.BattleSideEnum side) =>
             side == TaleWorlds.Core.BattleSideEnum.Attacker ? AffectAttackers : AffectDefenders;
@@ -188,7 +182,7 @@ namespace SiegeEngineMultiplier
                 var lines = new List<string>
                 {
                     "# Siege Engine Multiplier settings. Easier: main menu > Siege Settings, or Ctrl+F9 on the campaign map.",
-                    "# Multipliers: total engines in battle per engine built (1 = vanilla). Max...PerSide: 0 = no cap.",
+                    "# Multipliers: total engines in battle per engine built (1 = vanilla).",
                     "# HealthPercent / Damage...Percent: 100 = vanilla. Changes apply to the next siege battle.",
                     "# HealthPreset / DamagePreset: 0 = Custom (use the percent values), 1 = 50%, 2 = 100%, 3 = 150%, 4 = 200%, 5 = 300%, 6 = 500%."
                 };
