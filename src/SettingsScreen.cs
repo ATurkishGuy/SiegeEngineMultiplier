@@ -97,12 +97,14 @@ namespace SiegeEngineMultiplier
         // Graphics-preset behaviour: a preset sets its sliders, moving one of those sliders switches to Custom.
         private void OnChanged(string field)
         {
-            if (field == "HealthPreset" || field == "DamagePreset")
+            if (field.EndsWith("Preset"))
                 _edit.ApplyPreset(field);
             else if (field.EndsWith("HealthPercent"))
                 _edit.HealthPreset = 0;
             else if (field.EndsWith("DamagePercent"))
                 _edit.DamagePreset = 0;
+            else if (field.EndsWith("AmmoPercent"))
+                _edit.AmmoPreset = 0;
             foreach (var row in Rows)
                 row.Refresh();
         }
@@ -196,7 +198,9 @@ namespace SiegeEngineMultiplier
         [DataSourceProperty]
         public string ValueText => IsSlider
             ? (IntValue == 0 && _min == 0 ? "No limit" : IntValue + _suffix)
-            : IsPreset ? SemSettings.PresetNames[Math.Max(0, Math.Min(SemSettings.PresetNames.Length - 1, (int)Raw))] : "";
+            : IsPreset ? Choices[Math.Max(0, Math.Min(Choices.Length - 1, SemSettings.ToIndex(_min, (int)Raw)))] : "";
+
+        private string[] Choices => SemSettings.Choices(_min);
 
         public void ExecutePrevious() => StepPreset(-1);
         public void ExecuteNext() => StepPreset(1);
@@ -205,8 +209,8 @@ namespace SiegeEngineMultiplier
         {
             if (!IsPreset)
                 return;
-            int count = SemSettings.PresetNames.Length;
-            _field.SetValue(_target(), (((int)Raw + step) % count + count) % count);
+            int count = Choices.Length;
+            _field.SetValue(_target(), SemSettings.FromIndex(_min, ((SemSettings.ToIndex(_min, (int)Raw) + step) % count + count) % count));
             _changed(_field.Name);
         }
 

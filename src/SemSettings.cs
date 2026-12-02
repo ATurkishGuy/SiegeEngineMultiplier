@@ -20,6 +20,16 @@ namespace SiegeEngineMultiplier
             { "Custom", "Half (50%)", "Normal (100%)", "Stronger (150%)", "Double (200%)", "Triple (300%)", "Five times (500%)" };
         private static readonly int[] PresetValues = { 0, 50, 100, 150, 200, 300, 500 };
 
+        // Ammo only comes in these steps (percent of the normal count). The ammo preset is Custom (0) or one of them.
+        internal static readonly int[] AmmoSteps = { 25, 50, 75, 100, 150, 200, 300, 400, 500, 600, 700, 800, 900, 1000 };
+        private static readonly string[] AmmoStepNames = AmmoSteps.Select(s => s + "%").ToArray();
+        private static readonly string[] AmmoPresetNames = new[] { "Custom" }.Concat(AmmoStepNames).ToArray();
+
+        // Stepper rows in the settings window: Min -1 = health/damage preset, -2 = ammo preset, -3 = one ammo amount.
+        internal static string[] Choices(int kind) => kind == -1 ? PresetNames : kind == -2 ? AmmoPresetNames : AmmoStepNames;
+        internal static int ToIndex(int kind, int raw) => kind == -3 ? Math.Max(0, Array.IndexOf(AmmoSteps, raw)) : raw;
+        internal static int FromIndex(int kind, int index) => kind == -3 ? AmmoSteps[index] : index;
+
         // Hit points in percent (100 = normal game).
         internal int HealthPreset = 0;
         internal int WallHealthPercent = 100;
@@ -35,6 +45,12 @@ namespace SiegeEngineMultiplier
         internal int BallistaDamagePercent = 100;
         internal int MangonelDamagePercent = 100;
         internal int TrebuchetDamagePercent = 100;
+
+        // Ammo in percent (100 = normal game), each engine and each copy counted on its own.
+        // Ballistas and fire ballistas already shoot without limit in sieges, so they have no ammo setting.
+        internal int AmmoPreset = 0;
+        internal int MangonelAmmoPercent = 100;
+        internal int TrebuchetAmmoPercent = 100;
 
         internal static SemSettings Current { get; private set; } = new SemSettings();
 
@@ -59,9 +75,21 @@ namespace SiegeEngineMultiplier
 
         private static float Percent(int value) => Clamp(value, 10, 2000) / 100f;
 
+        internal float AmmoFactor(RangedSiegeWeapon weapon) =>
+            weapon is Ballista ? 1f : SnapAmmo(weapon is Trebuchet ? TrebuchetAmmoPercent : MangonelAmmoPercent) / 100f;
+
+        private static int SnapAmmo(int percent) => AmmoSteps.OrderBy(s => Math.Abs(s - percent)).First();
+
         // A preset (anything but Custom) sets every slider of its group.
         internal void ApplyPreset(string presetField)
         {
+            if (presetField == nameof(AmmoPreset))
+            {
+                if (AmmoPreset > 0)
+                    foreach (var ammo in Fields().Where(f => f.Name.EndsWith("AmmoPercent")))
+                        ammo.SetValue(this, AmmoSteps[Clamp(AmmoPreset, 1, AmmoSteps.Length) - 1]);
+                return;
+            }
             bool health = presetField == nameof(HealthPreset);
             int value = PresetValue(health ? HealthPreset : DamagePreset);
             if (value <= 0)
@@ -116,6 +144,7 @@ namespace SiegeEngineMultiplier
             var settings = Editable.Copy();
             settings.ApplyPreset(nameof(HealthPreset));
             settings.ApplyPreset(nameof(DamagePreset));
+            settings.ApplyPreset(nameof(AmmoPreset));
             Current = settings;
             SubModule.Log($"settings: {settings}");
         }
@@ -170,7 +199,7 @@ namespace SiegeEngineMultiplier
                 if (field.FieldType == typeof(bool) && bool.TryParse(value, out bool b))
                     field.SetValue(settings, b);
                 else if (field.FieldType == typeof(int) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int i))
-                    field.SetValue(settings, i);
+                    field.SetValue(settings, field.Name.EndsWith("AmmoPercent") ? SnapAmmo(i) : i);
             }
             // Rewrite so settings added in newer versions appear in the file.
             WriteFile(settings);
@@ -186,7 +215,8 @@ namespace SiegeEngineMultiplier
                 {
                     "# Siege Engine Multiplier settings. Easier: main menu > Siege Settings, or Ctrl+F9 on the campaign map.",
                     "# ...HealthPercent / ...DamagePercent: 100 = normal game, 10 to 2000. Changes apply to the next siege battle.",
-                    "# HealthPreset / DamagePreset: 0 = Custom (use the percent values), 1 = 50%, 2 = 100%, 3 = 150%, 4 = 200%, 5 = 300%, 6 = 500%."
+                    "# HealthPreset / DamagePreset: 0 = Custom (use the percent values), 1 = 50%, 2 = 100%, 3 = 150%, 4 = 200%, 5 = 300%, 6 = 500%.",
+                    "# ...AmmoPercent: only 25, 50, 75, 100, 150, 200, 300 ... 1000. AmmoPreset: 0 = Custom, 1 = 25%, 2 = 50% ... 14 = 1000%."
                 };
                 lines.AddRange(Fields().Select(f => $"{f.Name} = {Convert.ToString(f.GetValue(settings), CultureInfo.InvariantCulture)}"));
                 File.WriteAllLines(FilePath, lines);

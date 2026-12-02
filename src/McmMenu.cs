@@ -31,8 +31,8 @@ namespace SiegeEngineMultiplier
                         if (item.Min < 0)
                             group.AddDropdown(item.Field, item.Label, 0,
                                 new ProxyRef<Dropdown<string>>(
-                                    () => new Dropdown<string>(SemSettings.PresetNames, (int)field.GetValue(SemSettings.Editable)),
-                                    v => { field.SetValue(SemSettings.Editable, v.SelectedIndex); SemSettings.McmChanged(); }),
+                                    () => new Dropdown<string>(SemSettings.Choices(item.Min), SemSettings.ToIndex(item.Min, (int)field.GetValue(SemSettings.Editable))),
+                                    v => { field.SetValue(SemSettings.Editable, SemSettings.FromIndex(item.Min, v.SelectedIndex)); SemSettings.McmChanged(); }),
                                 b => b.SetOrder(itemOrder).SetHintText(item.Hint).SetRequireRestart(false));
                         else if (field.FieldType == typeof(bool))
                             group.AddBool(item.Field, item.Label,

@@ -127,7 +127,7 @@ namespace SiegeEngineMultiplier
                 PlaceEngines();
             if (_placed)
             {
-                try { ScaleHealth(); }
+                try { ScaleHealth(); ScaleAmmo(); }
                 catch (Exception e) { SubModule.Log("ERROR scaling health: " + e.Message); _nextHealthScan = float.MaxValue; }
             }
             if (_clones.Count == 0 || !SubModule.DebugEnabled)
@@ -216,6 +216,29 @@ namespace SiegeEngineMultiplier
                 health.MaxHitPoint *= factor;
                 health.HitPoint = health.MaxHitPoint * ratio;
                 SubModule.Debug($"health x{factor:0.##} {(engine ? weapon.Side + " " + weapon.GetType().Name : gates.Contains(health) ? "gate" : "wall/other")} -> {health.MaxHitPoint:0}");
+            }
+        }
+
+        // Ammo: each engine (copies too) keeps its own count; scaled once, after the copies are made from the originals.
+        private readonly HashSet<RangedSiegeWeapon> _scaledAmmo = new HashSet<RangedSiegeWeapon>();
+        private float _nextAmmoScan;
+
+        private void ScaleAmmo()
+        {
+            if (Mission.CurrentTime < _nextAmmoScan)
+                return;
+            _nextAmmoScan = Mission.CurrentTime + 1f;
+            foreach (var weapon in Mission.MissionObjects.OfType<RangedSiegeWeapon>())
+            {
+                if (weapon.StartingAmmoCount <= 0 || !IsActive(weapon) || !_scaledAmmo.Add(weapon))
+                    continue; // 0 = no limit (ballistas)
+                float factor = SemSettings.Current.AmmoFactor(weapon);
+                if (Math.Abs(factor - 1f) < 0.001f)
+                    continue;
+                int start = weapon.StartingAmmoCount, scaled = Math.Max(1, (int)Math.Round(start * factor));
+                weapon.StartingAmmoCount = scaled;
+                weapon.SetAmmo(Math.Max(0, weapon.AmmoCount + scaled - start));
+                SubModule.Debug($"ammo x{factor:0.##} {weapon.Side} {weapon.GetType().Name} #{weapon.Id.Id}: {start} -> {scaled}");
             }
         }
 

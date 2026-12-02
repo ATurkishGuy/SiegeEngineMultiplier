@@ -10,6 +10,7 @@ A singleplayer Mount & Blade II: Bannerlord mod (built for v1.5.7) that multipli
   - Defender ballistas are placed in valid crenels between merlons; defender mangonels are placed on wall decks or behind walls with line of sight; attacker engines are lined up next to and behind originals.
 - **Health and damage settings (10%–2000%)**:
   - Separate health for walls, gates, ballistas, mangonels, trebuchets, battering rams and siege towers; separate damage for ballista, mangonel and trebuchet shots; presets like graphics settings.
+- **Ammo setting (v1.2.0)**: mangonels and trebuchets separately, fixed steps 25%–1000%, with presets; every engine (copies too) has its own ammo.
 - **Spare ladders**: re-enables unused scene ladders between merlons on every map.
 - **In-game settings**:
   - Open **Siege Settings** from the main menu or press **Ctrl+F9** on the campaign map.
