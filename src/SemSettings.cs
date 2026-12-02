@@ -9,42 +9,32 @@ using TaleWorlds.MountAndBlade;
 
 namespace SiegeEngineMultiplier
 {
-    // Values the mod reads at the start of every siege battle. Defaults reproduce v1.0.0 behaviour.
-    // Source: MCM (Mod Options menu) when it is installed, otherwise a plain text file in the game's Configs folder.
+    // Health and damage settings, read at the start of every siege battle.
     internal sealed class SemSettings
     {
-        internal bool Enabled = true;
-        internal bool AffectAttackers = true;
-        internal bool AffectDefenders = true;
-
-        // Total engines in battle for every engine built (1 = vanilla).
-        internal int BallistaMultiplier = 6;
-        internal int MangonelMultiplier = 4;
-        internal int TrebuchetMultiplier = 4;
-
-        // Hard cap per side and engine kind, originals included (0 = no cap).
-
-        internal bool CrenelBallistasForMissingCatapults = true;
+        // Total engines in battle for every engine built (fixed, not a setting).
+        internal const int BallistaMultiplier = 6, MangonelMultiplier = 4, TrebuchetMultiplier = 4;
 
         // Presets work like graphics presets: anything but Custom (0) overrides the sliders of its group.
         internal static readonly string[] PresetNames =
             { "Custom", "Half (50%)", "Normal (100%)", "Stronger (150%)", "Double (200%)", "Triple (300%)", "Five times (500%)" };
         private static readonly int[] PresetValues = { 0, 50, 100, 150, 200, 300, 500 };
+
+        // Hit points in percent (100 = normal game).
         internal int HealthPreset = 0;
+        internal int WallHealthPercent = 100;
+        internal int GateHealthPercent = 100;
+        internal int BallistaHealthPercent = 100;
+        internal int MangonelHealthPercent = 100;
+        internal int TrebuchetHealthPercent = 100;
+        internal int RamHealthPercent = 100;
+        internal int SiegeTowerHealthPercent = 100;
+
+        // Damage of each engine's shots in percent (100 = normal game): walls, gates, engines and soldiers.
         internal int DamagePreset = 0;
-
-        // Hit point scaling in percent (100 = vanilla).
-        internal int RangedEngineHealthPercent = 100;
-        internal int RamAndTowerHealthPercent = 100;
-
-        // Damage of siege engine projectiles in percent (100 = vanilla).
-        internal int DamageToStructuresPercent = 100;
-        internal int DamageToTroopsPercent = 100;
-
-        // Re-enable the scene's own unused ladders between merlons (every map, with or without towers).
-        internal bool ExtraLadders = true;
-
-        internal bool DebugLog = false;
+        internal int BallistaDamagePercent = 100;
+        internal int MangonelDamagePercent = 100;
+        internal int TrebuchetDamagePercent = 100;
 
         internal static SemSettings Current { get; private set; } = new SemSettings();
 
@@ -52,14 +42,33 @@ namespace SiegeEngineMultiplier
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             "Mount and Blade II Bannerlord", "Configs", "SiegeEngineMultiplier.txt");
 
-        internal int Multiplier(RangedSiegeWeapon weapon) => Clamp(
-            weapon is Ballista ? BallistaMultiplier : weapon is Trebuchet ? TrebuchetMultiplier : MangonelMultiplier, 1, 20);
+        internal int Multiplier(RangedSiegeWeapon weapon) =>
+            weapon is Ballista ? BallistaMultiplier : weapon is Trebuchet ? TrebuchetMultiplier : MangonelMultiplier;
 
-        internal bool Affects(TaleWorlds.Core.BattleSideEnum side) =>
-            side == TaleWorlds.Core.BattleSideEnum.Attacker ? AffectAttackers : AffectDefenders;
+        internal float HealthFactor(SiegeWeapon weapon) => Percent(
+            weapon is Ballista ? BallistaHealthPercent : weapon is Trebuchet ? TrebuchetHealthPercent :
+            weapon is RangedSiegeWeapon ? MangonelHealthPercent : weapon is BatteringRam ? RamHealthPercent : SiegeTowerHealthPercent);
 
-        internal float HealthFactor(SiegeWeapon weapon) => Clamp(
-            weapon is RangedSiegeWeapon ? RangedEngineHealthPercent : RamAndTowerHealthPercent, 10, 2000) / 100f;
+        internal float WallHealthFactor => Percent(WallHealthPercent);
+        internal float GateHealthFactor => Percent(GateHealthPercent);
+
+        internal float DamageFactor(RangedSiegeWeapon weapon) => Percent(
+            weapon is Ballista ? BallistaDamagePercent : weapon is Trebuchet ? TrebuchetDamagePercent : MangonelDamagePercent);
+
+        internal bool ChangesDamage => BallistaDamagePercent != 100 || MangonelDamagePercent != 100 || TrebuchetDamagePercent != 100;
+
+        private static float Percent(int value) => Clamp(value, 10, 2000) / 100f;
+
+        // A preset (anything but Custom) sets every slider of its group.
+        internal void ApplyPreset(string presetField)
+        {
+            bool health = presetField == nameof(HealthPreset);
+            int value = PresetValue(health ? HealthPreset : DamagePreset);
+            if (value <= 0)
+                return;
+            foreach (var field in Fields().Where(f => f.Name.EndsWith(health ? "HealthPercent" : "DamagePercent")))
+                field.SetValue(this, value);
+        }
 
         private static int Clamp(int value, int min, int max) => Math.Max(min, Math.Min(max, value));
 
@@ -105,14 +114,8 @@ namespace SiegeEngineMultiplier
         {
             LoadEditable();
             var settings = Editable.Copy();
-            int health = PresetValue(settings.HealthPreset);
-            if (health > 0)
-                settings.RangedEngineHealthPercent = settings.RamAndTowerHealthPercent = health;
-            int damage = PresetValue(settings.DamagePreset);
-            if (damage > 0)
-                settings.DamageToStructuresPercent = settings.DamageToTroopsPercent = damage;
-            settings.DamageToStructuresPercent = Clamp(settings.DamageToStructuresPercent, 10, 2000);
-            settings.DamageToTroopsPercent = Clamp(settings.DamageToTroopsPercent, 10, 2000);
+            settings.ApplyPreset(nameof(HealthPreset));
+            settings.ApplyPreset(nameof(DamagePreset));
             Current = settings;
             SubModule.Log($"settings: {settings}");
         }
@@ -182,8 +185,7 @@ namespace SiegeEngineMultiplier
                 var lines = new List<string>
                 {
                     "# Siege Engine Multiplier settings. Easier: main menu > Siege Settings, or Ctrl+F9 on the campaign map.",
-                    "# Multipliers: total engines in battle per engine built (1 = vanilla).",
-                    "# HealthPercent / Damage...Percent: 100 = vanilla. Changes apply to the next siege battle.",
+                    "# ...HealthPercent / ...DamagePercent: 100 = normal game, 10 to 2000. Changes apply to the next siege battle.",
                     "# HealthPreset / DamagePreset: 0 = Custom (use the percent values), 1 = 50%, 2 = 100%, 3 = 150%, 4 = 200%, 5 = 300%, 6 = 500%."
                 };
                 lines.AddRange(Fields().Select(f => $"{f.Name} = {Convert.ToString(f.GetValue(settings), CultureInfo.InvariantCulture)}"));

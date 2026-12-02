@@ -25,9 +25,9 @@ namespace SiegeEngineMultiplier
             catch (UnauthorizedAccessException) { }
         }
 
-        // Per-candidate placement detail and AI tracking: SEM_DEBUG=1 or the "Debug log" setting.
+        // Per-candidate placement detail and AI tracking: SEM_DEBUG=1.
         private static readonly bool DebugFromEnvironment = Environment.GetEnvironmentVariable("SEM_DEBUG") == "1";
-        internal static bool DebugEnabled => DebugFromEnvironment || SemSettings.Current.DebugLog;
+        internal static bool DebugEnabled => DebugFromEnvironment;
 
         internal static void Debug(string message)
         {
@@ -95,14 +95,10 @@ namespace SiegeEngineMultiplier
             if (!GameNetwork.IsSessionActive && mission.GetMissionBehavior<MissionSiegeEnginesLogic>() != null)
             {
                 SemSettings.Reload();
-                var settings = SemSettings.Current;
-                if (!settings.Enabled)
-                    return;
                 mission.AddMissionBehavior(new SiegeEngineCloner());
-                if (settings.ExtraLadders)
-                    mission.AddMissionBehavior(new AuthoredSiegeLadders());
+                mission.AddMissionBehavior(new AuthoredSiegeLadders());
                 mission.AddMissionBehavior(new SiegeEngineMarkers());
-                if (settings.DamageToStructuresPercent != 100 || settings.DamageToTroopsPercent != 100)
+                if (SemSettings.Current.ChangesDamage)
                     mission.AddMissionBehavior(new SiegeDamage());
             }
         }
@@ -189,10 +185,8 @@ namespace SiegeEngineMultiplier
         // Every engine built on the campaign map becomes this many in battle (from the settings).
         private static int Multiplier(RangedSiegeWeapon w) => SemSettings.Current.Multiplier(w);
 
-        // Engines still allowed for this side and kind under the "max per side" setting.
-
-        // Scales hit points once per engine; later-spawned engines (reserve rams, towers) are picked up too.
-        private readonly HashSet<SiegeWeapon> _scaledHealth = new HashSet<SiegeWeapon>();
+        // Scales hit points once per destructible part (engines, gates, wall sections); new clones are picked up too.
+        private readonly HashSet<DestructableComponent> _scaledHealth = new HashSet<DestructableComponent>();
         private float _nextHealthScan;
 
         private void ScaleHealth()
@@ -200,18 +194,28 @@ namespace SiegeEngineMultiplier
             if (Mission.CurrentTime < _nextHealthScan)
                 return;
             _nextHealthScan = Mission.CurrentTime + 1f;
-            foreach (var weapon in Mission.ActiveMissionObjects.OfType<SiegeWeapon>())
+            var settings = SemSettings.Current;
+            var engines = new Dictionary<DestructableComponent, SiegeWeapon>();
+            foreach (var weapon in Mission.MissionObjects.OfType<SiegeWeapon>())
+                if (weapon.DestructionComponent != null)
+                    engines[weapon.DestructionComponent] = weapon;
+            var gates = new HashSet<DestructableComponent>(Mission.MissionObjects.OfType<CastleGate>()
+                .Select(gate => gate.GameEntity.GetFirstScriptOfType<DestructableComponent>()).Where(c => c != null));
+            foreach (var health in Mission.MissionObjects.OfType<DestructableComponent>())
             {
-                var health = weapon.DestructionComponent;
-                if (health == null || weapon.IsDestroyed || !_scaledHealth.Add(weapon))
+                if (health.IsDestroyed || _scaledHealth.Contains(health))
                     continue;
-                float factor = SemSettings.Current.HealthFactor(weapon);
+                bool engine = engines.TryGetValue(health, out var weapon);
+                if (engine && !IsActive(weapon))
+                    continue; // inactive deployment variant: scale it once it is placed in the battle
+                _scaledHealth.Add(health);
+                float factor = engine ? settings.HealthFactor(weapon) : gates.Contains(health) ? settings.GateHealthFactor : settings.WallHealthFactor;
                 if (Math.Abs(factor - 1f) < 0.001f)
                     continue;
                 float ratio = health.MaxHitPoint > 0f ? health.HitPoint / health.MaxHitPoint : 1f;
                 health.MaxHitPoint *= factor;
                 health.HitPoint = health.MaxHitPoint * ratio;
-                SubModule.Debug($"health x{factor:0.##} {weapon.Side} {weapon.GetType().Name} #{weapon.Id.Id} -> {health.MaxHitPoint:0}");
+                SubModule.Debug($"health x{factor:0.##} {(engine ? weapon.Side + " " + weapon.GetType().Name : gates.Contains(health) ? "gate" : "wall/other")} -> {health.MaxHitPoint:0}");
             }
         }
 
@@ -237,11 +241,6 @@ namespace SiegeEngineMultiplier
                     RelocateObstructedBallista(ballista, occupied);
                 foreach (var side in Sides)
                 {
-                    if (!SemSettings.Current.Affects(side))
-                    {
-                        SubModule.Log($"{side}: skipped (turned off in settings)");
-                        continue;
-                    }
                     var originals = all.Where(w => w.Side == side && IsActive(w)).ToList();
                     var spots = all.Where(w => w.Side == side && w.IsDisabled && w.GameEntity.IsValid).ToList();
                     var rejected = new Dictionary<string, int>();
@@ -282,7 +281,7 @@ namespace SiegeEngineMultiplier
                     foreach (var (weapon, count) in unfilled)
                     {
                         int added = PlaceDefenderBattery(weapon, count, all, occupied, rejected, DefenderInfillGap);
-                        if (weapon is Mangonel && count > added && SemSettings.Current.CrenelBallistasForMissingCatapults)
+                        if (weapon is Mangonel && count > added)
                         {
                             int placedCatapults = Multiplier(weapon) - (count - added);
                             int replacementTarget = Multiplier(weapon) + 2 - placedCatapults;

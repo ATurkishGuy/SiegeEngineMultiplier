@@ -12,18 +12,41 @@ namespace SiegeEngineMultiplier
     // A hit that already destroyed something or killed a soldier cannot be undone by a reduction.
     internal sealed class SiegeDamage : MissionLogic
     {
-        private readonly HashSet<string> _ammo = new HashSet<string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, RangedSiegeWeapon> _ammo = new Dictionary<string, RangedSiegeWeapon>(StringComparer.Ordinal);
         private readonly HashSet<DestructableComponent> _hooked = new HashSet<DestructableComponent>();
         private readonly List<(DestructableComponent Target, Agent Attacker, MissionWeapon Weapon, ScriptComponentBehavior Script, int Extra)> _pending =
             new List<(DestructableComponent, Agent, MissionWeapon, ScriptComponentBehavior, int)>();
         private float _nextScan;
+        private RangedSiegeWeapon[] _engines = new RangedSiegeWeapon[0]; // refreshed in the tick, never enumerated from game lists inside a hit
+        private bool _broken;
         private bool _applying;
         private readonly List<(Agent Agent, Agent Attacker, float Extra)> _pendingTroops = new List<(Agent, Agent, float)>();
         private int _structureHits, _troopHits;
         private float _nextReport = 30f;
 
-        private static float StructureFactor => SemSettings.Current.DamageToStructuresPercent / 100f;
-        private static float TroopFactor => SemSettings.Current.DamageToTroopsPercent / 100f;
+        // Which engine fired: the crew member who shot it, else the engine script, else the ammo type. 1 = unknown or not siege ammo.
+        private float FactorFor(Agent attacker, ScriptComponentBehavior script, in MissionWeapon weapon)
+        {
+            if (weapon.IsEmpty)
+                return 1f;
+            var engine = script as RangedSiegeWeapon;
+            if (engine == null && attacker != null)
+                foreach (var w in _engines)
+                    if (w.PilotAgent == attacker) { engine = w; break; }
+            if (engine == null && weapon.Item != null)
+                _ammo.TryGetValue(weapon.Item.StringId, out engine);
+            if (engine == null)
+                return 1f;
+            if (weapon.Item != null && !_ammo.ContainsKey(weapon.Item.StringId) && !IsSiegeClass(weapon))
+                return 1f; // the crew member hit something with his own weapon, not the engine
+            return SemSettings.Current.DamageFactor(engine);
+        }
+
+        private static bool IsSiegeClass(in MissionWeapon weapon)
+        {
+            var cls = weapon.CurrentUsageItem?.WeaponClass;
+            return cls == WeaponClass.Boulder || cls == WeaponClass.BallistaBoulder || cls == WeaponClass.BallistaStone;
+        }
 
         public override void OnMissionTick(float dt)
         {
@@ -38,20 +61,19 @@ namespace SiegeEngineMultiplier
             }
             if (Mission.CurrentTime < _nextScan)
                 return;
+            _engines = Mission.ActiveMissionObjects.OfType<RangedSiegeWeapon>().ToArray();
             _nextScan = Mission.CurrentTime + 2f;
             try
             {
                 foreach (var weapon in Mission.MissionObjects.OfType<RangedSiegeWeapon>())
-                    if (!string.IsNullOrEmpty(weapon.MissileItemID))
-                        _ammo.Add(weapon.MissileItemID);
-                if (Math.Abs(StructureFactor - 1f) < 0.001f)
-                    return;
+                    if (!string.IsNullOrEmpty(weapon.MissileItemID) && !_ammo.ContainsKey(weapon.MissileItemID))
+                        _ammo[weapon.MissileItemID] = weapon;
                 int before = _hooked.Count;
                 foreach (var target in Mission.MissionObjects.OfType<DestructableComponent>())
                     if (_hooked.Add(target))
                         target.OnHitTaken += OnStructureHit;
                 if (_hooked.Count != before)
-                    SubModule.Debug($"siege damage: watching {_hooked.Count} destructible parts, ammo [{string.Join(", ", _ammo)}]");
+                    SubModule.Debug($"siege damage: watching {_hooked.Count} destructible parts, ammo [{string.Join(", ", _ammo.Keys)}]");
             }
             catch (Exception e)
             {
@@ -113,23 +135,27 @@ namespace SiegeEngineMultiplier
             }
         }
 
-        private bool IsSiegeAmmo(in MissionWeapon weapon)
-        {
-            if (weapon.IsEmpty)
-                return false;
-            var item = weapon.Item;
-            if (item != null && _ammo.Contains(item.StringId))
-                return true;
-            var cls = weapon.CurrentUsageItem?.WeaponClass;
-            return cls == WeaponClass.Boulder || cls == WeaponClass.BallistaBoulder || cls == WeaponClass.BallistaStone;
-        }
-
         private void OnStructureHit(DestructableComponent target, Agent attacker, in MissionWeapon weapon,
             ScriptComponentBehavior attackerScript, int damage)
         {
-            if (_applying || damage <= 0 || target.IsDestroyed || !IsSiegeAmmo(weapon))
+            if (_applying || _broken || damage <= 0 || target.IsDestroyed)
                 return;
-            float factor = StructureFactor;
+            try { StructureHit(target, attacker, weapon, attackerScript, damage); }
+            catch (Exception e) { Disable("structure hit", e); }
+        }
+
+        private void Disable(string where, Exception e)
+        {
+            _broken = true;
+            SubModule.Log($"ERROR siege damage ({where}), damage scaling off for this battle: {e}");
+        }
+
+        private void StructureHit(DestructableComponent target, Agent attacker, in MissionWeapon weapon,
+            ScriptComponentBehavior attackerScript, int damage)
+        {
+            float factor = FactorFor(attacker, attackerScript, weapon);
+            if (Math.Abs(factor - 1f) < 0.001f)
+                return;
             _structureHits++;
             if (factor > 1f)
             {
@@ -147,20 +173,27 @@ namespace SiegeEngineMultiplier
         public override void OnAgentHit(Agent affectedAgent, Agent affectorAgent, in MissionWeapon affectorWeapon,
             in Blow blow, in AttackCollisionData attackCollisionData)
         {
-            float factor = TroopFactor;
-            if (Math.Abs(factor - 1f) < 0.001f || affectedAgent == null || blow.InflictedDamage <= 0 ||
-                !IsSiegeAmmo(affectorWeapon))
+            if (_broken || affectedAgent == null || blow.InflictedDamage <= 0)
+                return;
+            try { AgentHit(affectedAgent, affectorAgent, affectorWeapon, blow.InflictedDamage); }
+            catch (Exception e) { Disable("soldier hit", e); }
+        }
+
+        private void AgentHit(Agent affectedAgent, Agent affectorAgent, in MissionWeapon affectorWeapon, int inflicted)
+        {
+            float factor = FactorFor(affectorAgent, null, affectorWeapon);
+            if (Math.Abs(factor - 1f) < 0.001f)
                 return;
             _troopHits++;
             if (factor < 1f)
             {
                 if (affectedAgent.IsActive())
                     affectedAgent.Health = Math.Min(affectedAgent.HealthLimit,
-                        affectedAgent.Health + blow.InflictedDamage * (1f - factor));
+                        affectedAgent.Health + inflicted * (1f - factor));
                 return;
             }
             if (affectedAgent.IsActive())
-                _pendingTroops.Add((affectedAgent, affectorAgent, blow.InflictedDamage * (factor - 1f)));
+                _pendingTroops.Add((affectedAgent, affectorAgent, inflicted * (factor - 1f)));
         }
     }
 }

@@ -98,16 +98,10 @@ namespace SiegeEngineMultiplier
         private void OnChanged(string field)
         {
             if (field == "HealthPreset" || field == "DamagePreset")
-            {
-                int value = SemSettings.PresetValue(field == "HealthPreset" ? _edit.HealthPreset : _edit.DamagePreset);
-                if (value > 0 && field == "HealthPreset")
-                    _edit.RangedEngineHealthPercent = _edit.RamAndTowerHealthPercent = value;
-                else if (value > 0)
-                    _edit.DamageToStructuresPercent = _edit.DamageToTroopsPercent = value;
-            }
+                _edit.ApplyPreset(field);
             else if (field.EndsWith("HealthPercent"))
                 _edit.HealthPreset = 0;
-            else if (field.StartsWith("DamageTo"))
+            else if (field.EndsWith("DamagePercent"))
                 _edit.DamagePreset = 0;
             foreach (var row in Rows)
                 row.Refresh();
