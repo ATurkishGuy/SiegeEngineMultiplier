@@ -5,12 +5,12 @@ A singleplayer Mount & Blade II: Bannerlord mod (built for v1.5.7) that multipli
 ## What it does
 
 - **Multiplies deployed siege engines** (fixed: ballista x6, mangonel x4, trebuchet x4):
-  - Default multipliers: **Ballista / Fire Ballista x6**, **Mangonel / Onager / Catapult (+fire) x4**, **Trebuchet x4**.
+  - Multipliers: **Ballista / Fire Ballista x6**, **Mangonel / Onager / Catapult (+fire) x4**, **Trebuchet x4**.
   - Works for both attackers and defenders, player and AI.
   - Defender ballistas are placed in valid crenels between merlons; defender mangonels are placed on wall decks or behind walls with line of sight; attacker engines are lined up next to and behind originals.
 - **Health and damage settings (10%–2000%)**:
   - Separate health for walls, gates, ballistas, mangonels, trebuchets, battering rams and siege towers; separate damage for ballista, mangonel and trebuchet shots; presets like graphics settings.
-- **Spare ladders**: optionally re-enables unused scene ladders between merlons on every map.
+- **Spare ladders**: re-enables unused scene ladders between merlons on every map.
 - **In-game settings**:
   - Open **Siege Settings** from the main menu or press **Ctrl+F9** on the campaign map.
   - Saved to `Documents\Mount and Blade II Bannerlord\Configs\SiegeEngineMultiplier.txt`.
